@@ -236,6 +236,43 @@ summarised_data <- real_hill %>%
     .groups = "drop"
   )
 
+### And data for funestus: 
+dtaMSf = read.csv("C:/Users/esherrar/Documents/RProjects/spatial-emanators_1/data/KE_EHT_Guardian_Trial_Data-18112026.csv", header = TRUE)
+dtaMSf$date2 = lubridate::ymd(dtaMSf$date_of_collection)
+dtaMSf <- dtaMSf[order(dtaMSf$date2), ]   # ensure sorted by date
+dtaMSf$time_index <- as.integer(dtaMSf$date2 - min(dtaMSf$date2)) + 1
+
+for(i in 1:nrow(dtaMSf)){
+  dtaMSf$total[i] = dtaMSf$tot_fun_fed_alive[i] + dtaMSf$tot_fun_fed_dead[i] +
+    dtaMSf$tot_fun_unfed_dead[i] + dtaMSf$tot_fun_unfed_alive[i]
+}
+
+dtaMSf$Treatment = ifelse(dtaMSf$study_arm == "Control", 0, 1)
+dtaMSf <- dtaMSf[order(dtaMSf$Treatment,
+                     dtaMSf$time_index), ]
+
+
+real_hillf = data.frame(HutTrial = rep(1, nrow(dtaMSf)),
+                       Hut = dtaMSf$hut_id,
+                       Treatment = dtaMSf$Treatment,
+                       Time = dtaMSf$time_index,
+                       au = dtaMSf$tot_fun_unfed_alive,
+                       du = dtaMSf$tot_fun_unfed_dead,
+                       df = dtaMSf$tot_fun_fed_dead,
+                       f = dtaMSf$tot_fun_fed_alive)
+real_hillf$total = real_hillf$au + real_hillf$df + real_hillf$du + real_hillf$f
+
+summ_funestus_data <- real_hillf %>%
+  group_by(HutTrial, Hut, Treatment, Time) %>%
+  summarise(
+    au = sum(au, na.rm = TRUE),
+    du = sum(du, na.rm = TRUE),
+    df = sum(df, na.rm = TRUE),
+    f = sum(f, na.rm = TRUE),
+    total = sum(total, na.rm = TRUE),
+    .groups = "drop"
+  )
+
 # Data preparation: turn the raw hut-row table (Hut Trial, Hut, Treatment, Time,
 # au, du, df, f) into the two data structures the joint Stan model needs:
 #   1) the within-hut compositional counts (used as-is, one row per hut-night)
@@ -404,16 +441,44 @@ tabTanzGuardian = fit_hill_epsAa$summary(variables = c("pi_mean", "nu_u", "nu_f"
 write.csv(tabTanzGuardian,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/tabTanzGuardian.csv")
 tabTanzGuardian
 
+#### Repeat for funestus
+# summ_funestus_data
+stan_data_hillf <- prepare_stan_data_seasonal(summ_funestus_data, T_ref = 400,
+                                              period = period, n_harmonics = n_harmonics)
+
+mod_hill_eps <- cmdstan_model("C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/multinomial_hill_eps_seasonal.stan")
+fit_hill_epsAf <- mod_hill_eps$sample(data = stan_data_hillf, chains = 4, iter_warmup = 1000, iter_sampling = 1000, seed = 1, parallel_chains = 4)
+
+pars <- c("alpha0", "beta_pi", "pi_mean", "nu_u", "nu_f",
+          "R0", "eps_R", "nR",
+          "K0", "eps_K", "nK",
+          "M0", "eps_M", "nM",
+          "delta0", "eps_d", "nd")
+
+fit_hill_epsAf$summary(variables = pars)
+
+bayesplot::mcmc_trace(fit_hill_epsAf$draws(pars))
+
+draws_hill_eps_af <- fit_hill_epsAf$draws(format = "df", variables = pars)
+
+tabKenGuardian = fit_hill_epsAf$summary(variables = c("pi_mean", "nu_u", "nu_f",
+                                                       "R0", "eps_R", "nR",
+                                                       "K0", "eps_K", "nK",
+                                                       "M0", "eps_M", "nM",
+                                                       "delta0", "eps_d", "nd"))
+write.csv(tabKenGuardian,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/tabKenGuardian.csv")
+tabKenGuardian
+
 dtsens = data.frame(eir = rep(34.22956,3),
                  Q0 = rep(0.7,3),
                  phi_indoors = rep(0.87,3),
                  phi_bed = rep(0.81,3))
 
-fit_site_parameters$model_seasonality
-fit_site_parameters$g0
-fit_site_parameters$g
-fit_site_parameters$h
-
+# fit_site_parameters$model_seasonality
+# fit_site_parameters$g0
+# fit_site_parameters$g
+# fit_site_parameters$h
+# 
 
 
 year <- 365
@@ -571,6 +636,38 @@ for(i in 1:50){
   dtsens$epsd_aa[i] = draws_hill_eps_aa$eps_d[rr]
   }
 
+dtsensfunestus = data.frame(reps = 1:50,
+                    R0_aa = rep(NA,50),
+                    K0_aa = rep(NA,50),
+                    M0_aa = rep(NA,50),
+                    delta0_aa = rep(NA,50),
+                    nR_aa = rep(NA,50),
+                    nK_aa = rep(NA,50),
+                    nM_aa = rep(NA,50),
+                    nd_aa = rep(NA,50),
+                    epsR_aa = rep(NA,50),
+                    epsK_aa = rep(NA,50),
+                    epsM_aa = rep(NA,50),
+                    epsd_aa = rep(NA,50),
+                    
+                    T_ref = 400
+)
+for(i in 1:50){
+  rr = sample(1:4000,size = 1,replace = FALSE)
+  
+  dtsensfunestus$R0_aa[i] = draws_hill_eps_af$R0[rr]
+  dtsensfunestus$K0_aa[i] = draws_hill_eps_af$K0[rr]
+  dtsensfunestus$M0_aa[i] = draws_hill_eps_af$M0[rr]
+  dtsensfunestus$delta0_aa[i] = draws_hill_eps_af$delta0[rr]
+  dtsensfunestus$nR_aa[i] = draws_hill_eps_af$nR[rr]
+  dtsensfunestus$nK_aa[i] = draws_hill_eps_af$nK[rr]
+  dtsensfunestus$nM_aa[i] = draws_hill_eps_af$nM[rr]
+  dtsensfunestus$nd_aa[i] = draws_hill_eps_af$nd[rr]
+  dtsensfunestus$epsR_aa[i] = draws_hill_eps_af$eps_R[rr]
+  dtsensfunestus$epsK_aa[i] = draws_hill_eps_af$eps_K[rr]
+  dtsensfunestus$epsM_aa[i] = draws_hill_eps_af$eps_M[rr]
+  dtsensfunestus$epsd_aa[i] = draws_hill_eps_af$eps_d[rr]
+}
 
 # Set Spatial emanators indoors
 ## start and end time time c(3, 6) * year + 1 
@@ -581,22 +678,22 @@ spatial_emanator_only_params <- set_spatial_emanator(
   bednetparams,
   timesteps = spatial_emanator_timesteps,
   coverages = rep(0.8, length(spatial_emanator_timesteps)), # # The first round covers 30% of the population and the second covers 80%. 
-  R0 = matrix(rep(c(dtsens$R0_aa[dt_row],dtsens$R0_aa[dt_row],dtsens$R0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  K0 = matrix(rep(c(dtsens$K0_aa[dt_row],dtsens$K0_aa[dt_row],dtsens$K0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  M0 = matrix(rep(c(dtsens$M0_aa[dt_row],dtsens$M0_aa[dt_row],dtsens$M0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  delta0 = matrix(rep(c(dtsens$delta0_aa[dt_row],dtsens$delta0_aa[dt_row],dtsens$delta0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  R0 = matrix(rep(c(dtsens$R0_aa[dt_row],dtsens$R0_aa[dt_row],dtsensfunestus$R0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  K0 = matrix(rep(c(dtsens$K0_aa[dt_row],dtsens$K0_aa[dt_row],dtsensfunestus$K0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  M0 = matrix(rep(c(dtsens$M0_aa[dt_row],dtsens$M0_aa[dt_row],dtsensfunestus$M0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  delta0 = matrix(rep(c(dtsens$delta0_aa[dt_row],dtsens$delta0_aa[dt_row],dtsensfunestus$delta0_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
   
-  nR = matrix(rep(c(dtsens$nR_aa[dt_row],dtsens$nR_aa[dt_row],dtsens$nR_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  nK = matrix(rep(c(dtsens$nK_aa[dt_row],dtsens$nK_aa[dt_row],dtsens$nK_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  nM = matrix(rep(c(dtsens$nM_aa[dt_row],dtsens$nM_aa[dt_row],dtsens$nM_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  nd = matrix(rep(c(dtsens$nd_aa[dt_row],dtsens$nd_aa[dt_row],dtsens$nd_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  nR = matrix(rep(c(dtsens$nR_aa[dt_row],dtsens$nR_aa[dt_row],dtsensfunestus$nR_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  nK = matrix(rep(c(dtsens$nK_aa[dt_row],dtsens$nK_aa[dt_row],dtsensfunestus$nK_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  nM = matrix(rep(c(dtsens$nM_aa[dt_row],dtsens$nM_aa[dt_row],dtsensfunestus$nM_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  nd = matrix(rep(c(dtsens$nd_aa[dt_row],dtsens$nd_aa[dt_row],dtsensfunestus$nd_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
   
-  eps_R = matrix(rep(c(dtsens$epsR_aa[dt_row],dtsens$epsR_aa[dt_row],dtsens$epsR_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  eps_K = matrix(rep(c(dtsens$epsK_aa[dt_row],dtsens$epsK_aa[dt_row],dtsens$epsK_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  eps_M = matrix(rep(c(dtsens$epsM_aa[dt_row],dtsens$epsM_aa[dt_row],dtsens$epsM_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-  eps_d = matrix(rep(c(dtsens$epsd_aa[dt_row],dtsens$epsd_aa[dt_row],dtsens$epsd_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  eps_R = matrix(rep(c(dtsens$epsR_aa[dt_row],dtsens$epsR_aa[dt_row],dtsensfunestus$epsR_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  eps_K = matrix(rep(c(dtsens$epsK_aa[dt_row],dtsens$epsK_aa[dt_row],dtsensfunestus$epsK_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  eps_M = matrix(rep(c(dtsens$epsM_aa[dt_row],dtsens$epsM_aa[dt_row],dtsensfunestus$epsM_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  eps_d = matrix(rep(c(dtsens$epsd_aa[dt_row],dtsens$epsd_aa[dt_row],dtsensfunestus$epsd_aa[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
   
-  T_ref = matrix(rep(c(dtsens$T_ref[dt_row],dtsens$T_ref[dt_row],dtsens$T_ref[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+  T_ref = matrix(rep(c(dtsens$T_ref[dt_row],dtsens$T_ref[dt_row],dtsensfunestus$T_ref[dt_row]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
   retention = rep(1000,length(spatial_emanator_timesteps))
 )
 
@@ -697,22 +794,22 @@ for(i in 1:50){
     bednetparams,
     timesteps = spatial_emanator_timesteps,
     coverages = rep(0.8, length(spatial_emanator_timesteps)), # # The first round covers 30% of the population and the second covers 80%. 
-    R0 = matrix(rep(c(dtsens$R0_aa[i],dtsens$R0_aa[i],dtsens$R0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    K0 = matrix(rep(c(dtsens$K0_aa[i],dtsens$K0_aa[i],dtsens$K0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    M0 = matrix(rep(c(dtsens$M0_aa[i],dtsens$M0_aa[i],dtsens$M0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    delta0 = matrix(rep(c(dtsens$delta0_aa[i],dtsens$delta0_aa[i],dtsens$delta0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    R0 = matrix(rep(c(dtsens$R0_aa[i],dtsens$R0_aa[i],dtsensfunestus$R0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    K0 = matrix(rep(c(dtsens$K0_aa[i],dtsens$K0_aa[i],dtsensfunestus$K0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    M0 = matrix(rep(c(dtsens$M0_aa[i],dtsens$M0_aa[i],dtsensfunestus$M0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    delta0 = matrix(rep(c(dtsens$delta0_aa[i],dtsens$delta0_aa[i],dtsensfunestus$delta0_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
     
-    nR = matrix(rep(c(dtsens$nR_aa[i],dtsens$nR_aa[i],dtsens$nR_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    nK = matrix(rep(c(dtsens$nK_aa[i],dtsens$nK_aa[i],dtsens$nK_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    nM = matrix(rep(c(dtsens$nM_aa[i],dtsens$nM_aa[i],dtsens$nM_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    nd = matrix(rep(c(dtsens$nd_aa[i],dtsens$nd_aa[i],dtsens$nd_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    nR = matrix(rep(c(dtsens$nR_aa[i],dtsens$nR_aa[i],dtsensfunestus$nR_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    nK = matrix(rep(c(dtsens$nK_aa[i],dtsens$nK_aa[i],dtsensfunestus$nK_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    nM = matrix(rep(c(dtsens$nM_aa[i],dtsens$nM_aa[i],dtsensfunestus$nM_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    nd = matrix(rep(c(dtsens$nd_aa[i],dtsens$nd_aa[i],dtsensfunestus$nd_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
     
-    eps_R = matrix(rep(c(dtsens$epsR_aa[i],dtsens$epsR_aa[i],dtsens$epsR_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    eps_K = matrix(rep(c(dtsens$epsK_aa[i],dtsens$epsK_aa[i],dtsens$epsK_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    eps_M = matrix(rep(c(dtsens$epsM_aa[i],dtsens$epsM_aa[i],dtsens$epsM_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
-    eps_d = matrix(rep(c(dtsens$epsd_aa[i],dtsens$epsd_aa[i],dtsens$epsd_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    eps_R = matrix(rep(c(dtsens$epsR_aa[i],dtsens$epsR_aa[i],dtsensfunestus$epsR_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    eps_K = matrix(rep(c(dtsens$epsK_aa[i],dtsens$epsK_aa[i],dtsensfunestus$epsK_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    eps_M = matrix(rep(c(dtsens$epsM_aa[i],dtsens$epsM_aa[i],dtsensfunestus$epsM_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    eps_d = matrix(rep(c(dtsens$epsd_aa[i],dtsens$epsd_aa[i],dtsensfunestus$epsd_aa[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
     
-    T_ref = matrix(rep(c(dtsens$T_ref[i],dtsens$T_ref[i],dtsens$T_ref[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
+    T_ref = matrix(rep(c(dtsens$T_ref[i],dtsens$T_ref[i],dtsensfunestus$T_ref[i]),each = length(spatial_emanator_timesteps)), ncol=3), # Matrix of impact parameters indoors
     retention = rep(1000,length(spatial_emanator_timesteps))
   )
   
@@ -734,22 +831,22 @@ for(i in 1:50){
   
 }
 
-# saveRDS(store1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store1")
-# saveRDS(store_inc1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_inc1")
-# saveRDS(store_ara1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_ara1")
-# saveRDS(store_gam1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_gam1")
-# saveRDS(store_fun1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_fun1")
-# saveRDS(store_eir1gam,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1gam")
-# saveRDS(store_eir1ara,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1ara")
-# saveRDS(store_eir1fun,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1fun")
-# saveRDS(store2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store2")
-# saveRDS(store_inc2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_inc2")
-# saveRDS(store_ara2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_ara2")
-# saveRDS(store_gam2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_gam2")
-# saveRDS(store_fun2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_fun2")
-# saveRDS(store_eir2gam,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2gam")
-# saveRDS(store_eir2ara,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2ara")
-# saveRDS(store_eir2fun,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2fun")
+saveRDS(store1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store1")
+saveRDS(store_inc1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_inc1")
+saveRDS(store_ara1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_ara1")
+saveRDS(store_gam1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_gam1")
+saveRDS(store_fun1,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_fun1")
+saveRDS(store_eir1gam,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1gam")
+saveRDS(store_eir1ara,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1ara")
+saveRDS(store_eir1fun,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir1fun")
+saveRDS(store2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store2")
+saveRDS(store_inc2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_inc2")
+saveRDS(store_ara2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_ara2")
+saveRDS(store_gam2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_gam2")
+saveRDS(store_fun2,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_fun2")
+saveRDS(store_eir2gam,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2gam")
+saveRDS(store_eir2ara,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2ara")
+saveRDS(store_eir2fun,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/simulations/Guardian_store_eir2fun")
 
 
 plot(store_ara1[,2] ~ store_ara1[,1], type = "l", 

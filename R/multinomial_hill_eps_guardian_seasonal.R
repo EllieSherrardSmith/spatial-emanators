@@ -685,7 +685,7 @@ p_mechanisms <- ggplot(
   facet_grid(
     row ~ mechanism, 
     labeller = labeller( 
-      row = c( "Probabilities" = "gambiae" ), 
+      row = c( "Probabilities" = "arabiensis" ), 
       mechanism = mechanism_labels 
       ) 
     ) +
