@@ -102,21 +102,21 @@ SEparamscomp <- set_spatial_emanator(bednetparamscomp,
                      timesteps = c(195+1095+1095,195+1095+1095+365,195+1095+1095+730),
                      coverages = c(0.9,0.9,0.9),
                      
-                     R0 = matrix(0.230, nrow = 3, ncol = 1), 
-                     nR = matrix(1.79, nrow = 3, ncol = 1), 
-                     eps_R = matrix(0.017, nrow = 3, ncol = 1),
+                     R0 = matrix(0.200, nrow = 3, ncol = 1), 
+                     nR = matrix(2.0459, nrow = 3, ncol = 1), 
+                     eps_R = matrix(0.018, nrow = 3, ncol = 1),
                      
-                     K0 = matrix(0.125, nrow = 3, ncol = 1), 
-                     nK = matrix(1.60, nrow = 3, ncol = 1), 
-                     eps_K = matrix(0.007, nrow = 3, ncol = 1),
+                     K0 = matrix(0.136, nrow = 3, ncol = 1), 
+                     nK = matrix(1.401, nrow = 3, ncol = 1), 
+                     eps_K = matrix(0.004, nrow = 3, ncol = 1),
                      
-                     M0 = matrix(0.116, nrow = 3, ncol = 1), 
-                     nM = matrix(1.69, nrow = 3, ncol = 1), 
-                     eps_M = matrix(0.009, nrow = 3, ncol = 1),
+                     M0 = matrix(0.045, nrow = 3, ncol = 1), 
+                     nM = matrix(3.7307, nrow = 3, ncol = 1), 
+                     eps_M = matrix(0.041, nrow = 3, ncol = 1),
                      
-                     delta0 = matrix(0.623, nrow = 3, ncol = 1), 
-                     nd = matrix(5.20, nrow = 3, ncol = 1), 
-                     eps_d = matrix(0.102, nrow = 3, ncol = 1),
+                     delta0 = matrix(0.448, nrow = 3, ncol = 1), 
+                     nd = matrix(3.97, nrow = 3, ncol = 1), 
+                     eps_d = matrix(0.055, nrow = 3, ncol = 1),
                      
                      T_ref = matrix(400, nrow = 3, ncol = 1), 
                      retention = c(rr,rr,rr))
@@ -269,21 +269,21 @@ sims_loop_SE_f = function(rr_tests, phi_indoors_values){
                                        timesteps = c(195+1095+1095,195+1095+1095+365,195+1095+1095+730),
                                        coverages = c(0.9,0.9,0.9),
                                        
-                                       R0 = matrix(0.230, nrow = 3, ncol = 1), 
-                                       nR = matrix(1.79, nrow = 3, ncol = 1), 
-                                       eps_R = matrix(0.017, nrow = 3, ncol = 1),
+                                       R0 = matrix(0.200, nrow = 3, ncol = 1), 
+                                       nR = matrix(2.0459, nrow = 3, ncol = 1), 
+                                       eps_R = matrix(0.018, nrow = 3, ncol = 1),
                                        
-                                       K0 = matrix(0.125, nrow = 3, ncol = 1), 
-                                       nK = matrix(1.60, nrow = 3, ncol = 1), 
-                                       eps_K = matrix(0.007, nrow = 3, ncol = 1),
+                                       K0 = matrix(0.136, nrow = 3, ncol = 1), 
+                                       nK = matrix(1.401, nrow = 3, ncol = 1), 
+                                       eps_K = matrix(0.004, nrow = 3, ncol = 1),
                                        
-                                       M0 = matrix(0.116, nrow = 3, ncol = 1), 
-                                       nM = matrix(1.69, nrow = 3, ncol = 1), 
-                                       eps_M = matrix(0.009, nrow = 3, ncol = 1),
+                                       M0 = matrix(0.045, nrow = 3, ncol = 1), 
+                                       nM = matrix(3.7307, nrow = 3, ncol = 1), 
+                                       eps_M = matrix(0.041, nrow = 3, ncol = 1),
                                        
-                                       delta0 = matrix(0.623, nrow = 3, ncol = 1), 
-                                       nd = matrix(5.20, nrow = 3, ncol = 1), 
-                                       eps_d = matrix(0.102, nrow = 3, ncol = 1),
+                                       delta0 = matrix(0.448, nrow = 3, ncol = 1), 
+                                       nd = matrix(3.97, nrow = 3, ncol = 1), 
+                                       eps_d = matrix(0.055, nrow = 3, ncol = 1),
                                        
                                        T_ref = matrix(400, nrow = 3, ncol = 1), 
                                        retention = c(rr_tests,rr_tests,rr_tests))
@@ -366,7 +366,7 @@ prev_long = data.frame(timesteps = rep(output1$timestep,6),
 
 library(ggplot2)
 
-panelC = ggplot(prev_long,
+panelE = ggplot(prev_long,
                 aes(x = timesteps,
                     y = prevalence,
                     colour = factor(retention),
@@ -515,7 +515,7 @@ cases_df <- as.data.frame(cases_matrix) %>%
 retention_values <- seq(50, 500, length.out = 6)
 
 cases_df$phi_indoors = rep(c("0.40", "0.55", "0.70", "0.85", "0.99"),6)
-panelD = ggplot(cases_df,
+panelF = ggplot(cases_df,
                 aes(x = phi_indoors, y = factor(retention,
                                         levels = 1:6,
                                         labels = retention_values),
@@ -534,7 +534,7 @@ panelD = ggplot(cases_df,
 #### IN guardian_simulations_v1.R
 
 library(patchwork)
-
-(panelC + panelD) +
+(panB + p_inc) / (panelC + panelD) / 
+  (panelE + panelF) +
   plot_layout( heights = c(1) ) +
   plot_annotation( tag_levels = "A" ) 

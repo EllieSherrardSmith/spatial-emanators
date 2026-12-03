@@ -252,18 +252,21 @@ dtaMSf <- dtaMSf[order(dtaMSf$Treatment,
                      dtaMSf$time_index), ]
 
 
-real_hillf = data.frame(HutTrial = rep(1, nrow(dtaMSf)),
-                       Hut = dtaMSf$hut_id,
-                       Treatment = dtaMSf$Treatment,
-                       Time = dtaMSf$time_index,
-                       au = dtaMSf$tot_fun_unfed_alive,
-                       du = dtaMSf$tot_fun_unfed_dead,
-                       df = dtaMSf$tot_fun_fed_dead,
-                       f = dtaMSf$tot_fun_fed_alive)
+real_hillf = data.frame(
+  Site = rep("Kenya", nrow(dtaMSf)),
+  HutTrial = rep(2, nrow(dtaMSf)),
+  Hut = dtaMSf$hut_id,
+  Treatment = dtaMSf$Treatment,
+  Date = dtaMSf$date2,
+  Time = dtaMSf$time_index,
+  au = dtaMSf$tot_fun_unfed_alive,
+  du = dtaMSf$tot_fun_unfed_dead,
+  df = dtaMSf$tot_fun_fed_dead,
+  f = dtaMSf$tot_fun_fed_alive)
 real_hillf$total = real_hillf$au + real_hillf$df + real_hillf$du + real_hillf$f
 
 summ_funestus_data <- real_hillf %>%
-  group_by(HutTrial, Hut, Treatment, Time) %>%
+  group_by(Site, HutTrial, Hut, Treatment, Date, Time) %>%
   summarise(
     au = sum(au, na.rm = TRUE),
     du = sum(du, na.rm = TRUE),
@@ -273,6 +276,57 @@ summ_funestus_data <- real_hillf %>%
     .groups = "drop"
   )
 
+dtaMST = readxl::read_excel("C:/Users/esherrar/Documents/RProjects/spatial-emanators_1/data/Guardian_Sarah_2022.xlsx", sheet = "hut study")
+dtaMST$date2 = lubridate::ymd(dtaMST$date)
+dtaMST <- dtaMST[order(dtaMST$date2), ]   # ensure sorted by date
+dtaMST$time_index <- as.integer(dtaMST$date2 - min(dtaMST$date2)) + 1
+
+for(i in 1:nrow(dtaMST)){
+  dtaMST$total[i] = dtaMST$`unfed alive 24`[i] + dtaMST$`fed alive 24`[i] +
+    dtaMST$`unfed dead 24`[i] + dtaMST$`fed dead 24`[i]
+}
+
+dtaMST$Treatment = ifelse(dtaMST$treatment == "Control", 0, 1)
+dtaMST <- dtaMST[order(dtaMST$Treatment,
+                       dtaMST$time_index,
+                       dtaMST$species), ]
+
+dtaMST = subset(dtaMST, dtaMST$species == "funestus")
+
+# raw: one row per hut-night, columns
+#   Site (any label), HutTrial, Hut, Treatment (0 control / 1 treatment), Date (class Date),
+#   Time (days since that site's deployment; may be NA for control rows, then derived from Date),
+#   au, du, df, f
+
+real_hillT = data.frame(#HutTrial = rep(1, nrow(dtaMST)),
+  Site = rep("Tanzania", nrow(dtaMST)),
+  HutTrial = rep(1, nrow(dtaMST)),
+  Hut = dtaMST$hut,
+  Treatment = dtaMST$Treatment,
+  Date = dtaMST$date2,
+  Time = dtaMST$time_index,
+  au = dtaMST$`unfed alive 24`,
+  du = dtaMST$`unfed dead 24`,
+  df = dtaMST$`fed dead 24`,
+  f = dtaMST$`fed alive 24`)
+real_hillT$total = real_hillT$au + real_hillT$df + real_hillT$du + real_hillT$f
+
+summarised_dataT <- real_hillT %>%
+  group_by(Site, HutTrial, Hut, Treatment, Date, Time) %>%
+  summarise(
+    au = sum(au, na.rm = TRUE),
+    du = sum(du, na.rm = TRUE),
+    df = sum(df, na.rm = TRUE),
+    f = sum(f, na.rm = TRUE),
+    total = sum(total, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
+new_dataset <- bind_rows(
+  summarised_dataT %>% mutate(Hut = as.character(Hut)), ## Tanzania funestus
+  summ_funestus_data %>% mutate(Hut = as.character(Hut))   ## Kenyan funestus
+)
 # Data preparation: turn the raw hut-row table (Hut Trial, Hut, Treatment, Time,
 # au, du, df, f) into the two data structures the joint Stan model needs:
 #   1) the within-hut compositional counts (used as-is, one row per hut-night)
@@ -290,8 +344,6 @@ library(tidyr)
 #        (nested_hill_eps40_model.stan, dirichlet_multinomial_hill_eps40_model.stan)
 #        -- the time by which evidence indicates effectively no residual effect.
 #        Not used by the plain nested_hill_model.stan / dirichlet_multinomial_hill_model.stan.
-library(dplyr)
-library(tidyr)
 
 # Fourier design matrix, columns [cos_1, sin_1, cos_2, sin_2, ...].
 # Mirrors fourier_basis() in multinomial_hill_eps_seasonal.stan -- keep them in sync.
@@ -377,6 +429,122 @@ prepare_stan_data_seasonal <- function(raw, T_ref = 40, period = 365, n_harmonic
     time_grid = as.numeric(time_grid)
   )
 }
+
+prepare_stan_data_seasonal_multisite <- function(raw, T_ref = 40, deploy_dates = NULL,
+                                                 period = 365, n_harmonics = 2, time_grid = NULL) {
+  
+  stopifnot(inherits(raw$Date, "Date"), "Site" %in% names(raw))
+  
+  site_levels <- sort(unique(as.character(raw$Site)))
+  raw <- raw %>% mutate(Site = factor(as.character(Site), levels = site_levels),
+                        site_id = as.integer(Site))
+  S <- length(site_levels)
+  if (is.null(time_grid)) time_grid <- seq(0, by = 1, length.out = round(period))
+  
+  # ---- deployment date per site (Time = 0). Inferred from rows that have Time unless supplied ----
+  if (is.null(deploy_dates)) {
+    deploy_dates <- as.Date(rep(NA, S)); names(deploy_dates) <- site_levels
+    for (s in seq_len(S)) {
+      rs <- raw[raw$site_id == s & !is.na(raw$Time), ]
+      if (nrow(rs) == 0) stop("Time is NA for every row of site ", site_levels[s], "; supply deploy_dates.")
+      implied <- rs$Date - rs$Time
+      if (length(unique(implied)) > 1) {
+        warning("Site ", site_levels[s], ": Date - Time is not constant, so Time is not one clock from a single ",
+                "deployment. The seasonal term assumes a single, continuous Time within each site.")
+      }
+      deploy_dates[s] <- min(implied)
+    }
+  } else {
+    stopifnot(length(deploy_dates) == S)
+    if (!is.null(names(deploy_dates))) deploy_dates <- deploy_dates[site_levels]
+  }
+  origin_cal_day <- as.integer(format(deploy_dates, "%j"))   # day of year at Time = 0, per site (Jan 1 = 1)
+  
+  raw <- raw %>%
+    mutate(
+      N = au + du + df + f,
+      Time = ifelse(is.na(Time), as.numeric(Date - deploy_dates[site_id]), Time)
+    )
+  
+  # ---- deterrence aggregation: total catch, hut count and deployment age per (site, trial, night, arm) ----
+  agg <- raw %>%
+    group_by(Site, HutTrial, Date, Treatment) %>%
+    summarise(
+      total_catch = sum(N),
+      n_huts      = n_distinct(HutTrial),
+      time_dep    = mean(Time),
+      time_dep_sd = ifelse(n() > 1, sd(Time), 0),
+      .groups = "drop"
+    )
+  
+  det <- agg %>%
+    pivot_wider(
+      names_from = Treatment,
+      values_from = c(total_catch, n_huts, time_dep, time_dep_sd),
+      names_glue = "{.value}_{Treatment}"
+    ) %>%
+    filter(!is.na(total_catch_0), !is.na(total_catch_1)) %>%
+    mutate(
+      log_hut_ratio = log(n_huts_1 / n_huts_0),
+      k = row_number()
+    )
+  
+  if (nrow(det) == 0) {
+    stop("No trial-nights have both arms present -- check Treatment coding and grouping keys.")
+  }
+  if (any(det$time_dep_sd_1 > 0, na.rm = TRUE)) {
+    warning(
+      "Treatment huts on the same night have different days-since-deployment; ",
+      "time_det uses their mean. Check whether huts in one trial carry different deployments."
+    )
+  }
+  
+  # ---- link each raw hut-row to its (site, trial, night) deterrence group ----
+  raw <- raw %>%
+    left_join(det %>% select(Site, HutTrial, Date, k), by = c("Site", "HutTrial", "Date"))
+  
+  if (any(is.na(raw$k))) {
+    warning(
+      "Some hut-rows have no matched deterrence group (their night lacks one arm) ",
+      "and were dropped from the compositional data to keep det_idx valid."
+    )
+    raw <- raw %>% filter(!is.na(k))
+  }
+  
+  # a site that lost all its rows would silently break the site index
+  if (length(unique(raw$site_id)) < S) stop("At least one site has no usable rows after matching.")
+  
+  out <- list(
+    S = S,
+    
+    J = nrow(raw),
+    y = as.matrix(raw[, c("au", "du", "df", "f")]),
+    arm = raw$Treatment,
+    site = raw$site_id,
+    time = raw$Time,          # days since the site's deployment -> Hill decays (treatment rows) AND seasonal pi_t
+    
+    K = nrow(det),
+    Tcatch = det$total_catch_1,
+    Ccatch = det$total_catch_0,
+    time_det = det$time_dep_1,
+    log_hut_ratio = det$log_hut_ratio,
+    
+    det_idx = raw$k,
+    
+    T_ref = T_ref,
+    
+    period = period,
+    n_harmonics = n_harmonics,
+    N_grid = length(time_grid),
+    time_grid = as.array(time_grid)
+  )
+  # Not Stan data: kept so the plotting helpers can put each site's curve on a calendar axis.
+  attr(out, "site_levels") <- site_levels
+  attr(out, "deploy_dates") <- deploy_dates
+  attr(out, "origin_cal_day") <- origin_cal_day      # day of year at Time = 0, per site (same order as site_levels)
+  out
+}
+
 period      <- 365
 n_harmonics <- 2
 # source("R/prepare_stan_data.R")     # unchanged -- same raw format, same aggregation logic
@@ -385,29 +553,7 @@ n_harmonics <- 2
 
 #
 library(cmdstanr)
-# mod_hill_eps <- cmdstan_model("C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/SE_multinomial_fits/multinomial_hill_eps_v2.stan")
-# fit_hill_epsAa <- mod_hill_eps$sample(data = stan_data_hilla, chains = 4, iter_warmup = 1000, iter_sampling = 1000, seed = 1, parallel_chains = 4)
-
-# ## And interrogate the results
-# fit_hill_epsAa$summary(variables = c("pi", "nu_u", "nu_f",
-#                                    "R0", "eps_R", "nR",
-#                                    "K0", "eps_K", "nK",
-#                                    "M0", "eps_M", "nM",
-#                                    "delta0", "eps_d", "nd"))
-# 
-# bayesplot::mcmc_trace(fit_hill_epsAa$draws(c("pi", "nu_u", "nu_f",
-#                                            "R0", "eps_R", "nR",
-#                                            "K0", "eps_K", "nK",
-#                                            "M0", "eps_M", "nM",
-#                                            "delta0", "eps_d", "nd")))
-# 
-# 
-# draws_hill_eps_aa <- fit_hill_epsAa$draws(format = "df", variables = c("pi", "nu_u", "nu_f",
-#                                                                   "R0", "eps_R", "nR",
-#                                                                   "K0", "eps_K", "nK",
-#                                                                   "M0", "eps_M", "nM",
-#                                                                   "delta0", "eps_d", "nd"))
-# 
+# Single data set: arabiensis 
 # 
 ##############################
 stan_data_hilla <- prepare_stan_data_seasonal(summarised_data, T_ref = 400,
@@ -443,17 +589,25 @@ tabTanzGuardian
 
 #### Repeat for funestus
 # summ_funestus_data
-stan_data_hillf <- prepare_stan_data_seasonal(summ_funestus_data, T_ref = 400,
-                                              period = period, n_harmonics = n_harmonics)
+period      <- 365
+n_harmonics <- 2
 
-mod_hill_eps <- cmdstan_model("C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/multinomial_hill_eps_seasonal.stan")
+stan_data_hillf <- prepare_stan_data_seasonal_multisite(new_dataset, T_ref = 400,
+                                                       period = period, n_harmonics = n_harmonics)
+
+S <- stan_data_hillf$S                                  # MULTISITE
+site_names <- attr(stan_data_hillf, "site_levels")      # MULTISITE: site labels in index order
+
+library(cmdstanr)
+mod_hill_eps <- cmdstan_model("C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/multinomial_hill_eps_seasonal_multisite.stan")
 fit_hill_epsAf <- mod_hill_eps$sample(data = stan_data_hillf, chains = 4, iter_warmup = 1000, iter_sampling = 1000, seed = 1, parallel_chains = 4)
 
+## And interrogate the results
 pars <- c("alpha0", "beta_pi", "pi_mean", "nu_u", "nu_f",
           "R0", "eps_R", "nR",
           "K0", "eps_K", "nK",
           "M0", "eps_M", "nM",
-          "delta0", "eps_d", "nd")
+          "delta0", "eps_d", "nd", "phi")
 
 fit_hill_epsAf$summary(variables = pars)
 
@@ -461,13 +615,13 @@ bayesplot::mcmc_trace(fit_hill_epsAf$draws(pars))
 
 draws_hill_eps_af <- fit_hill_epsAf$draws(format = "df", variables = pars)
 
-tabKenGuardian = fit_hill_epsAf$summary(variables = c("pi_mean", "nu_u", "nu_f",
-                                                       "R0", "eps_R", "nR",
-                                                       "K0", "eps_K", "nK",
-                                                       "M0", "eps_M", "nM",
-                                                       "delta0", "eps_d", "nd"))
-write.csv(tabKenGuardian,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/tabKenGuardian.csv")
-tabKenGuardian
+tabfunestus = fit_hill_epsAf$summary(variables = c("alpha0", "beta_pi", "pi_mean", "nu_u", "nu_f",
+                                                      "R0", "eps_R", "nR",
+                                                      "K0", "eps_K", "nK",
+                                                      "M0", "eps_M", "nM",
+                                                      "delta0", "eps_d", "nd", "phi"))
+write.csv(tabfunestus,"C:/Users/esherrar/Documents/RProjects/spatial-emanators/stan_code/tabfunestus.csv")
+tabfunestus
 
 dtsens = data.frame(eir = rep(34.22956,3),
                  Q0 = rep(0.7,3),
@@ -654,7 +808,7 @@ dtsensfunestus = data.frame(reps = 1:50,
 )
 for(i in 1:50){
   rr = sample(1:4000,size = 1,replace = FALSE)
-  
+
   dtsensfunestus$R0_aa[i] = draws_hill_eps_af$R0[rr]
   dtsensfunestus$K0_aa[i] = draws_hill_eps_af$K0[rr]
   dtsensfunestus$M0_aa[i] = draws_hill_eps_af$M0[rr]
