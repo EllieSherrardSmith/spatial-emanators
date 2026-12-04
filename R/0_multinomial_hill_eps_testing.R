@@ -149,10 +149,10 @@ dtaMS = subset(dtaMS, dtaMS$species == "arabiensis")
 
 ##
 ##Ngufor (gambiae)
-dtbMS = readxl::read_excel("C:/Users/esherrar/Documents/RProjects/spatial-emanators_1/data/Ngufor - MosquitoShield EHT/Benin_Mosquito Shield_Hut data_CN.xlsx", sheet = "An. gambiae SMC" )
+dtbMSBenin = readxl::read_excel("C:/Users/esherrar/Documents/RProjects/spatial-emanators_1/data/Ngufor - MosquitoShield EHT/Benin_Mosquito Shield_Hut data_CN.xlsx", sheet = "An. gambiae SMC" )
 
-dtbMS1 = subset(dtbMS, dtbMS$timepoint == "a.0 month")
-dtbMS2 = subset(dtbMS, dtbMS$timepoint == "b.4 months")
+dtbMS1 = subset(dtbMSBenin, dtbMSBenin$timepoint == "a.0 month")
+dtbMS2 = subset(dtbMSBenin, dtbMSBenin$timepoint == "b.4 months")
 
 dtbMS1$date2 = lubridate::ymd(dtbMS1$date)
 dtbMS1 <- dtbMS1[order(dtbMS1$date2), ]   # ensure sorted by date
